@@ -32,7 +32,7 @@ jobs:
           cp -a app tools config overlays systemd README.md LICENSE config.example.ini "$stage/files/"
           install -D -m 0755 image/provision-rootfs.sh "$stage/files/image/provision-rootfs.sh"
           install -D -m 0755 image/configure-boot.py "$stage/files/image/configure-boot.py"
-          chmod 0755 "$stage/prerun.sh" "$stage"/*/*.sh
+          chmod 0755 "$stage"/*.sh
           find "$stage/files" -name '__pycache__' -type d -prune -exec rm -rf {} + 2>/dev/null || true
           find "$stage/files" -name '*.pyc' -delete 2>/dev/null || true
           echo "stage files: $(find "$stage/files" -type f | wc -l)"
