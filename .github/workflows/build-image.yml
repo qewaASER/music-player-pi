@@ -54,14 +54,25 @@ jobs:
       - name: Install pi-gen dependencies
         run: |
           set -euxo pipefail
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            quilt parted coreutils qemu-user-static binfmt-support debootstrap \
-            zerofree zip dosfstools e2fsprogs libcap2-bin grep rsync xz-utils \
-            curl xxd file git kmod bc gpg pigz arch-test
           sudo modprobe binfmt_misc || true
           sudo modprobe loop || true
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            quilt parted coreutils qemu-user-binfmt binfmt-support debootstrap \
+            zerofree zip dosfstools e2fsprogs libcap2-bin grep rsync xz-utils \
+            curl xxd file git kmod bc gpg pigz arch-test
+          # Ubuntu 26.04 把 qemu-user-static 变成了虚包，实际提供的是
+          # /usr/libexec/qemu-binfmt/arm-binfmt-P。pi-gen 的 depends 仍会
+          # 检查 qemu-arm-static 这个命令，这里补一个兼容软链接。
+          if ! command -v qemu-arm-static >/dev/null 2>&1; then
+            qemu_arm="$(dpkg -L qemu-user-binfmt 2>/dev/null | grep -E '/arm-binfmt-P$' | head -n 1 || true)"
+            if [[ -n "${qemu_arm}" ]]; then
+              sudo ln -sf "${qemu_arm}" /usr/bin/qemu-arm-static
+            fi
+          fi
           sudo update-binfmts --enable qemu-arm || true
+          command -v qemu-arm-static
+          ls -l "$(command -v qemu-arm-static)"
           qemu-arm-static --version | head -n 1
 
       - name: Prepare pi-gen stage and config
