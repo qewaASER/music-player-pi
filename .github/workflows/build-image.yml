@@ -3,6 +3,10 @@ name: Build Raspberry Pi image
 # 生成可刷写的 rpi-touch-player 镜像（Raspberry Pi OS Lite + 播放器）。
 # 在 Actions 页面手动运行，或推送 v* 标签时自动运行。
 #
+# 这里使用「原生 pi-gen + QEMU」而不是 pi-gen 的 Docker 模式：
+# GitHub runner 的 Docker BuildKit 无法解析 deb.debian.org，原生 chroot
+# 直接使用宿主机的 DNS/网络，更稳定。
+#
 # 产物: Actions 运行页面底部的 artifact "rpi-touch-player-image"（.img.xz）。
 # 可选: 在仓库 Secrets 里设置 PI_IMAGE_PASSWORD 覆盖默认密码。
 
@@ -18,15 +22,61 @@ permissions:
 jobs:
   build-image:
     runs-on: ubuntu-latest
-    timeout-minutes: 240
+    timeout-minutes: 300
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Populate pi-gen stage with the project
+      - name: Free disk space
+        run: |
+          set -euxo pipefail
+          sudo rm -rf \
+            /usr/share/dotnet \
+            /usr/local/lib/android \
+            /opt/ghc \
+            /opt/google/chrome \
+            /opt/microsoft/msedge \
+            /opt/microsoft/powershell \
+            /opt/mssql-tools \
+            /opt/pipx \
+            /usr/local/share/chromium \
+            /usr/local/share/powershell \
+            /usr/local/share/boost \
+            /usr/share/swift \
+            /var/cache/snapd \
+            /var/lib/snapd \
+            /usr/local/lib/node_modules \
+            /opt/hostedtoolcache/CodeQL
+          sudo apt-get clean
+          df -h /
+
+      - name: Install pi-gen dependencies
+        run: |
+          set -euxo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            quilt parted coreutils qemu-user-static binfmt-support debootstrap \
+            zerofree zip dosfstools e2fsprogs libcap2-bin grep rsync xz-utils \
+            curl xxd file git kmod bc gpg pigz arch-test
+          sudo modprobe binfmt_misc || true
+          sudo modprobe loop || true
+          sudo update-binfmts --enable qemu-arm || true
+          qemu-arm-static --version | head -n 1
+
+      - name: Prepare pi-gen stage and config
+        env:
+          IMAGE_PASSWORD: ${{ secrets.PI_IMAGE_PASSWORD || 'raspberry' }}
         run: |
           set -euo pipefail
+
+          if [[ ! "${IMAGE_PASSWORD}" =~ ^[A-Za-z0-9._-]{6,}$ ]]; then
+            echo "PI_IMAGE_PASSWORD 必须至少 6 位，且只能包含字母、数字、点、下划线、减号" >&2
+            exit 1
+          fi
+
+          git clone --depth 1 --branch bookworm https://github.com/RPi-Distro/pi-gen.git pi-gen
+
           stage=image/pi-gen/stage-rpi-touch-player
           mkdir -p "$stage/files"
           cp -a app tools config overlays systemd README.md LICENSE config.example.ini "$stage/files/"
@@ -35,48 +85,46 @@ jobs:
           chmod 0755 "$stage"/*.sh
           find "$stage/files" -name '__pycache__' -type d -prune -exec rm -rf {} + 2>/dev/null || true
           find "$stage/files" -name '*.pyc' -delete 2>/dev/null || true
-          echo "stage files: $(find "$stage/files" -type f | wc -l)"
 
-      # GitHub 的 Docker BuildKit 有时会继承 127.0.0.53，导致 pi-gen 的
-      # i386 构建容器无法解析 deb.debian.org。显式给 Docker 配置公共 DNS。
-      - name: Configure Docker DNS
+          rm -rf pi-gen/stage-rpi-touch-player
+          cp -a "$stage" pi-gen/stage-rpi-touch-player
+          touch pi-gen/stage2/SKIP_IMAGES
+
+          cat > pi-gen/config <<EOF
+          IMG_NAME='rpi-touch-player'
+          PI_GEN_RELEASE='rpi-touch-player'
+          RELEASE='bookworm'
+          DEPLOY_COMPRESSION='xz'
+          COMPRESSION_LEVEL='6'
+          TARGET_HOSTNAME='rpi-touch-player'
+          FIRST_USER_NAME='pi'
+          FIRST_USER_PASS='${IMAGE_PASSWORD}'
+          DISABLE_FIRST_BOOT_USER_RENAME='1'
+          ENABLE_SSH='0'
+          WPA_COUNTRY='CN'
+          TIMEZONE_DEFAULT='Asia/Shanghai'
+          LOCALE_DEFAULT='en_GB.UTF-8'
+          KEYBOARD_KEYMAP='us'
+          KEYBOARD_LAYOUT='English (US)'
+          STAGE_LIST="stage0 stage1 stage2 stage-rpi-touch-player"
+          EOF
+
+          cat pi-gen/config
+
+      - name: Build image with pi-gen (native)
         run: |
-          sudo mkdir -p /etc/docker
-          echo '{"dns": ["1.1.1.1", "8.8.8.8"]}' | sudo tee /etc/docker/daemon.json
-          sudo systemctl restart docker
-          docker info --format 'Docker {{.ServerVersion}}'
-
-      - name: Build image with pi-gen
-        id: build
-        uses: usimd/pi-gen-action@v2
-        with:
-          image-name: rpi-touch-player
-          pi-gen-version: bookworm
-          release: bookworm
-          stage-list: stage0 stage1 stage2 ./image/pi-gen/stage-rpi-touch-player
-          export-last-stage-only: true
-          compression: xz
-          compression-level: 6
-          hostname: rpi-touch-player
-          username: pi
-          password: ${{ secrets.PI_IMAGE_PASSWORD || 'raspberry' }}
-          disable-first-boot-user-rename: 1
-          timezone: Asia/Shanghai
-          keyboard-keymap: us
-          keyboard-layout: English (US)
-          enable-ssh: 0
-          wpa-country: CN
-          increase-runner-disk-size: true
+          set -euxo pipefail
+          cd pi-gen
+          sudo ./build.sh
 
       - name: Show result
         run: |
-          echo "image: ${{ steps.build.outputs.image-path }}"
-          ls -lh "${{ steps.build.outputs.image-path }}"
+          ls -lh pi-gen/deploy/
 
       - name: Upload image artifact
         uses: actions/upload-artifact@v4
         with:
           name: rpi-touch-player-image
-          path: ${{ steps.build.outputs.image-path }}
+          path: pi-gen/deploy/*.img.xz
           if-no-files-found: error
           retention-days: 14

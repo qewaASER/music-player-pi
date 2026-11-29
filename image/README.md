@@ -24,9 +24,10 @@
    `rpi-touch-player-image`；
 4. 解压得到 `*.img.xz`，用 **Raspberry Pi Imager → 使用自定义镜像** 选择它刷写。
 
-工作流使用 `usimd/pi-gen-action`，在 Ubuntu runner 上用 QEMU 构建 armhf 镜像，
-并自动扩展 runner 磁盘。若你的仓库可以使用 ARM runner（`ubuntu-24.04-arm`），
-把 `runs-on` 改过去会快很多。
+工作流不再使用 pi-gen 的 Docker 模式，而是直接安装 `qemu-user-static` 后
+运行原生 `pi-gen/build.sh`。这样 chroot 直接使用 runner 的 DNS/网络，避开
+GitHub 上 Docker BuildKit 无法解析 `deb.debian.org` 的问题。若你的仓库可以使用
+ARM runner（`ubuntu-24.04-arm`），把 `runs-on` 改过去会快很多。
 
 ---
 
