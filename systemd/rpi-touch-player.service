@@ -1,0 +1,23 @@
+[Unit]
+Description=Raspberry Pi touch music player (480x320, XPT2046)
+Documentation=file:/opt/rpi-touch-player/README.md
+After=local-fs.target sound.target
+Wants=sound.target
+StartLimitIntervalSec=180
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/opt/rpi-touch-player
+Environment=PYTHONUNBUFFERED=1
+Environment=PYTHONIOENCODING=utf-8
+Environment=HOME=/root
+ExecStart=/usr/bin/python3 -m app.main --config /etc/rpi-touch-player.conf
+Restart=on-failure
+RestartSec=4
+TimeoutStopSec=15
+KillMode=mixed
+
+[Install]
+WantedBy=multi-user.target

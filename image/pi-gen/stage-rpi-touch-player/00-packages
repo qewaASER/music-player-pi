@@ -1,0 +1,12 @@
+# Packages installed into the image (pi-gen stage).
+# Keep this list in sync with install.sh.
+python3-pil
+python3-mutagen
+python3-numpy
+python3-spidev
+mpv
+alsa-utils
+fonts-wqy-zenhei
+exfatprogs
+ntfs-3g
+device-tree-compiler

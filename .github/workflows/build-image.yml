@@ -1,0 +1,73 @@
+name: Build Raspberry Pi image
+
+# 生成可刷写的 rpi-touch-player 镜像（Raspberry Pi OS Lite + 播放器）。
+# 在 Actions 页面手动运行，或推送 v* 标签时自动运行。
+#
+# 产物: Actions 运行页面底部的 artifact "rpi-touch-player-image"（.img.xz）。
+# 可选: 在仓库 Secrets 里设置 PI_IMAGE_PASSWORD 覆盖默认密码。
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+jobs:
+  build-image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Populate pi-gen stage with the project
+        run: |
+          set -euo pipefail
+          stage=image/pi-gen/stage-rpi-touch-player
+          mkdir -p "$stage/files"
+          cp -a app tools config overlays systemd README.md LICENSE config.example.ini "$stage/files/"
+          install -D -m 0755 image/provision-rootfs.sh "$stage/files/image/provision-rootfs.sh"
+          install -D -m 0755 image/configure-boot.py "$stage/files/image/configure-boot.py"
+          chmod 0755 "$stage/prerun.sh" "$stage"/*/*.sh
+          find "$stage/files" -name '__pycache__' -type d -prune -exec rm -rf {} + 2>/dev/null || true
+          find "$stage/files" -name '*.pyc' -delete 2>/dev/null || true
+          echo "stage files: $(find "$stage/files" -type f | wc -l)"
+
+      - name: Build image with pi-gen
+        id: build
+        uses: usimd/pi-gen-action@v2
+        with:
+          image-name: rpi-touch-player
+          pi-gen-version: bookworm
+          release: bookworm
+          stage-list: stage0 stage1 stage2 ./image/pi-gen/stage-rpi-touch-player
+          export-last-stage-only: true
+          compression: xz
+          compression-level: 6
+          hostname: rpi-touch-player
+          username: pi
+          password: ${{ secrets.PI_IMAGE_PASSWORD || 'raspberry' }}
+          disable-first-boot-user-rename: 1
+          timezone: Asia/Shanghai
+          keyboard-keymap: us
+          keyboard-layout: English (US)
+          enable-ssh: 0
+          wpa-country: CN
+          increase-runner-disk-size: true
+
+      - name: Show result
+        run: |
+          echo "image: ${{ steps.build.outputs.image-path }}"
+          ls -lh "${{ steps.build.outputs.image-path }}"
+
+      - name: Upload image artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: rpi-touch-player-image
+          path: ${{ steps.build.outputs.image-path }}
+          if-no-files-found: error
+          retention-days: 14

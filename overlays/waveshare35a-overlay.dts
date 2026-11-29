@@ -1,0 +1,72 @@
+/*
+ * waveshare35a-overlay.dts
+ *
+ * Device tree overlay for the popular 3.5" 480x320 SPI TFT modules that use
+ * an ILI9486 controller together with an XPT2046/ADS7846 resistive touch
+ * controller (Waveshare "3.5inch RPi LCD (A)" and its many clones).
+ *
+ * Wiring assumed (the module plugs into the whole 40 pin header):
+ *   LCD  : SPI0 CE0 (GPIO8), DC GPIO25, RESET GPIO27
+ *   Touch: SPI0 CE1 (GPIO7), PENIRQ GPIO17
+ *
+ * Build:
+ *   dtc -@ -I dts -O dtb -o /boot/firmware/overlays/waveshare35a.dtbo \
+ *       overlays/waveshare35a-overlay.dts
+ *
+ * If your board uses different pins, adjust the three GPIO numbers below.
+ */
+
+/dts-v1/;
+/plugin/;
+
+/ {
+    compatible = "brcm,bcm2835", "brcm,bcm2708", "brcm,bcm2709", "brcm,bcm2710", "brcm,bcm2711";
+
+    /* Enable SPI0 (the display overlay owns CE0 and CE1). */
+    fragment@0 {
+        target = <&spi0>;
+        __overlay__ {
+            status = "okay";
+            #address-cells = <1>;
+            #size-cells = <0>;
+        };
+    };
+
+    fragment@1 {
+        target = <&spi0>;
+        __overlay__ {
+            status = "okay";
+
+            display: display@0 {
+                compatible = "ilitek,ili9486";
+                reg = <0>;
+                spi-max-frequency = <16000000>;
+                rotate = <90>;
+                fps = <25>;
+                buswidth = <8>;
+                dc-gpios = <&gpio 25 0>;
+                reset-gpios = <&gpio 27 0>;
+                debug = <0>;
+            };
+
+            touch@1 {
+                compatible = "ti,ads7846";
+                reg = <1>;
+                spi-max-frequency = <2000000>;
+                interrupts = <17 2>;
+                interrupt-parent = <&gpio>;
+                pendown-gpio = <&gpio 17 0>;
+                ti,x-plate-ohms = /bits/ 16 <100>;
+                ti,keep-vref-on;
+            };
+        };
+    };
+
+    /* Allow: dtoverlay=waveshare35a,rotate=90,speed=16000000,fps=25,debug=0 */
+    __overrides__ {
+        rotate = <&display>,"rotate:0";
+        fps = <&display>,"fps:0";
+        speed = <&display>,"spi-max-frequency:0";
+        debug = <&display>,"debug:0";
+    };
+};
