@@ -37,6 +37,15 @@ jobs:
           find "$stage/files" -name '*.pyc' -delete 2>/dev/null || true
           echo "stage files: $(find "$stage/files" -type f | wc -l)"
 
+      # GitHub 的 Docker BuildKit 有时会继承 127.0.0.53，导致 pi-gen 的
+      # i386 构建容器无法解析 deb.debian.org。显式给 Docker 配置公共 DNS。
+      - name: Configure Docker DNS
+        run: |
+          sudo mkdir -p /etc/docker
+          echo '{"dns": ["1.1.1.1", "8.8.8.8"]}' | sudo tee /etc/docker/daemon.json
+          sudo systemctl restart docker
+          docker info --format 'Docker {{.ServerVersion}}'
+
       - name: Build image with pi-gen
         id: build
         uses: usimd/pi-gen-action@v2

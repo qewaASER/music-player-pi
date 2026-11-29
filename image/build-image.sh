@@ -140,7 +140,7 @@ find "${STAGE_DST}/files" -name '__pycache__' -type d -prune -exec rm -rf {} + 2
 find "${STAGE_DST}/files" -name '*.pyc' -delete 2>/dev/null || true
 
 # pi-gen only runs executable 00-run.sh / prerun.sh scripts.
-chmod 0755 "${STAGE_DST}/prerun.sh" "${STAGE_DST}"/*/*.sh 2>/dev/null || true
+chmod 0755 "${STAGE_DST}"/*.sh 2>/dev/null || true
 
 # --------------------------------------------------------------------------
 # pi-gen config
